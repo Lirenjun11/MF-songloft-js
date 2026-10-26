@@ -1,8 +1,8 @@
 {
   "name": "@songloft/musicfree-adapter",
-  "version": "1.0.5",
+  "version": "1.1.11",
   "private": true,
-  "description": "MusicFree plugin adapter for Songloft - enables MusicFree plugins to work with Songloft",
+  "description": "MF plugin adapter for Songloft - enables MF plugins to work with Songloft",
   "scripts": {
     "build": "songloft-plugin build",
     "dev": "songloft-plugin dev",

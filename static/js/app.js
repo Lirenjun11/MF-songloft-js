@@ -630,9 +630,10 @@
           html += '<div class="hot-song-item" onclick="searchHotSong(' + i + ')" title="点击搜索该歌曲">' +
             coverHtml +
             '<div class="hot-song-info">' +
-              '<div class="hot-song-title">' + escapeHtml(item.title) + durationTag(item.duration) + '</div>' +
+              '<div class="hot-song-title">' + escapeHtml(item.title) + '</div>' +
               '<div class="hot-song-artist">' + escapeHtml(artist) + '</div>' +
             '</div>' +
+            durationTag(item.duration) +
           '</div>';
         });
         _hotCache.songs = songs;
@@ -961,9 +962,9 @@
         : '<span class="song-cover-fallback">♫</span>';
       html += '<tr id="song-row-' + idx + '">' +
         '<td class="col-cover">' + coverHtml + '</td>' +
-        '<td><div class="cell-title">' + escapeHtml(item.title) + qTag + durationTag(item.duration) + '</div>' +
+        '<td><div class="cell-title"><span class="cell-name">' + escapeHtml(item.title) + '</span>' + qTag + durationTag(item.duration) + '</div>' +
           '<div class="cell-sub">' + escapeHtml(artist) + ' · ' + escapeHtml(item.platform) + '</div></td>' +
-        '<td>' + escapeHtml(artist) + '</td>' +
+        '<td class="col-artist">' + escapeHtml(artist) + '</td>' +
         '<td class="col-platform">' + escapeHtml(item.platform) + '</td>' +
         '<td class="col-op">' +
           '<button class="btn btn-small btn-primary btn-play" onclick="playSong(' + idx + ')" style="margin-right:4px">播放</button>' +
@@ -1005,7 +1006,7 @@
       // 根据搜索类型决定渲染方式
       if (searchState.type === 'music') {
         if (requestedPage === 1) {
-          searchResults.innerHTML = '<div class="table-wrap"><table class="data-table songs"><thead><tr><th class="col-cover"></th><th>歌曲名</th><th>艺术家</th><th class="col-platform">来源平台</th><th></th></tr></thead><tbody>';
+          searchResults.innerHTML = '<div class="table-wrap"><table class="data-table songs"><thead><tr><th class="col-cover"></th><th>歌曲名</th><th class="col-artist">艺术家</th><th class="col-platform">来源平台</th><th></th></tr></thead><tbody>';
         }
         var tbody = searchResults.querySelector('tbody');
         if (tbody) {
@@ -1037,7 +1038,7 @@
             // 直接复用 openHotSheet 点击事件，因为它也是用于查看歌单详情的
             html += '<div class="rank-card" onclick="openHotSheet(this)" ' + dataAttrs + '>' +
               '<img class="rank-card-cover" src="' + (cover || '') + '" alt="' + safeName + '" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'flex\'" />' +
-              '<div class="rank-card-cover rank-card-cover-fallback" style="display:' + (cover ? 'none' : 'flex') + ';background:linear-gradient(135deg,#e74c3c,#f39c12);font-size:calc(40px * var(--ui-scale, 1));color:rgba(255,255,255,.9)">📋</div>' +
+              '<div class="rank-card-cover rank-card-cover-fallback" style="display:' + (cover ? 'none' : 'flex') + '"><span class="material-symbols-outlined">queue_music</span></div>' +
               '<div class="rank-card-body"><h3>' + safeName + '</h3><p>' + safeDesc + '</p></div></div>';
           });
           grid.insertAdjacentHTML('beforeend', html);
@@ -1106,6 +1107,20 @@
   var gpTitle = document.getElementById('gp-title');
   var gpArtist = document.getElementById('gp-artist');
   var gpAudio = document.getElementById('gp-audio');
+  var gpGlow = document.getElementById('gp-glow');
+
+  // 统一设置播放条封面：同时更新封面色氛围层（氛围层只做装饰，取不到图就淡出）
+  function setBarCover(url) {
+    gpCover.src = url || '';
+    if (!gpGlow) return;
+    if (url) {
+      gpGlow.style.backgroundImage = 'url("' + String(url).replace(/"/g, '%22') + '")';
+      gpGlow.removeAttribute('data-empty');
+    } else {
+      gpGlow.style.backgroundImage = '';
+      gpGlow.setAttribute('data-empty', '1');
+    }
+  }
 
   var currentIdx = -1;
   var lrcLines = [];
@@ -1142,6 +1157,8 @@
     if (!btn) return;
     var icon = btn.querySelector('.material-symbols-outlined') || btn;
     icon.textContent = playing ? 'pause' : 'play_arrow';
+    // 播放态挂在播放条上，CSS 据此显示封面左下角的均衡器徽标
+    if (player) player.classList.toggle('playing', !!playing);
   }
 
   // --- 播放模式 / 音量（播放条与歌词页共用；宿主 API 支持 setPlayMode / setVolume）---
@@ -1705,7 +1722,7 @@
       renderHostQueue();
       if (lastHostState && lastHostState.current_song) {
         var c = hostCoverFor(lastHostState.current_song);
-        if (c) { gpCover.src = c; updateLyricPageMeta(); }
+        if (c) { setBarCover(c); updateLyricPageMeta(); }
       }
     });
   }
@@ -1755,7 +1772,7 @@
       takeoverSongId = cs.id;
       gpTitle.textContent = cs.title || '未知';
       gpArtist.textContent = cs.artist || '';
-      gpCover.src = hostCoverFor(cs);
+      setBarCover(hostCoverFor(cs));
       applyLyric([], '');
       updateLyricPageMeta();
       // 插件发起的歌曲已有音源歌词（会覆盖此处的宿主歌词）；宿主自有歌曲则从宿主取
@@ -1951,7 +1968,7 @@
     player.classList.add('active');
     gpTitle.textContent = item.title || '未知';
     gpArtist.textContent = Array.isArray(item.artist) ? item.artist.join(', ') : (item.artist || '');
-    gpCover.src = item.artwork || '';
+    setBarCover(item.artwork || '');
     updateLyricPageMeta();
     fetchLyric(item, newLyricToken());
 
@@ -2026,7 +2043,7 @@
         dataAttrs += ' data-extra="' + escapeHtml(extraKeys.join('&')) + '"';
         html += '<div class="rank-card" onclick="openTopList(this)" ' + dataAttrs + '>' +
           '<img class="rank-card-cover" src="' + (cover || '') + '" alt="' + safeName + '" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'flex\'" />' +
-          '<div class="rank-card-cover rank-card-cover-fallback" style="display:' + (cover ? 'none' : 'flex') + ';background:linear-gradient(135deg,#667eea,#764ba2);font-size:calc(40px * var(--ui-scale, 1));color:rgba(255,255,255,.9)">♫</div>' +
+          '<div class="rank-card-cover rank-card-cover-fallback" style="display:' + (cover ? 'none' : 'flex') + '"><span class="material-symbols-outlined">leaderboard</span></div>' +
           '<div class="rank-card-body"><h3>' + safeName + '</h3><p>' + safeDesc + '</p></div></div>';
       });
       html += '</div>';
@@ -2153,7 +2170,7 @@
       if (reset) {
         html = '<div class="table-wrap"><table class="data-table songs rank-song-table"><thead><tr>' +
           '<th style="width:36px"><input type="checkbox" id="rank-select-all" onchange="toggleAllRankSongs(this.checked)" /></th>' +
-          '<th class="col-cover"></th><th>歌曲名</th><th>艺术家</th><th class="col-platform">来源</th><th></th></tr></thead><tbody>';
+          '<th class="col-cover"></th><th>歌曲名</th><th class="col-artist">艺术家</th><th class="col-platform">来源</th><th></th></tr></thead><tbody>';
       }
       songs.forEach(function (item, i) {
         var idx = startIdx + i;
@@ -2167,9 +2184,9 @@
         html += '<tr id="rank-song-' + idx + '">' +
           '<td style="width:36px"><input type="checkbox" class="rank-song-cb" data-idx="' + idx + '" onchange="updateRankBatchBtn()" /></td>' +
           '<td class="col-cover">' + coverHtml + '</td>' +
-          '<td><div class="cell-title">' + escapeHtml(item.title) + qTag + durationTag(item.duration) + '</div>' +
+          '<td><div class="cell-title"><span class="cell-name">' + escapeHtml(item.title) + '</span>' + qTag + durationTag(item.duration) + '</div>' +
             '<div class="cell-sub">' + escapeHtml(artist) + ' · ' + escapeHtml(item.platform) + '</div></td>' +
-          '<td>' + escapeHtml(artist) + '</td>' +
+          '<td class="col-artist">' + escapeHtml(artist) + '</td>' +
           '<td class="col-platform">' + escapeHtml(item.platform) + '</td>' +
           '<td class="col-op"><button class="btn btn-small btn-primary btn-play" onclick="playRankSong(' + idx + ')" style="margin-right:4px">播放</button>' +
             '<button class="btn btn-small btn-import" onclick="importToSongloft(' + idx + ',\'rank-song-' + idx + '\')">导入</button></td></tr>';
@@ -2317,9 +2334,9 @@
           html += '<tr id="rank-song-' + idx + '">' +
             '<td style="width:36px"><input type="checkbox" class="rank-song-cb" data-idx="' + idx + '" onchange="updateRankBatchBtn()" checked /></td>' +
             '<td class="col-cover">' + coverHtml + '</td>' +
-            '<td><div class="cell-title">' + escapeHtml(item.title) + qTag + durationTag(item.duration) + '</div>' +
+            '<td><div class="cell-title"><span class="cell-name">' + escapeHtml(item.title) + '</span>' + qTag + durationTag(item.duration) + '</div>' +
               '<div class="cell-sub">' + escapeHtml(artist) + ' · ' + escapeHtml(item.platform) + '</div></td>' +
-            '<td>' + escapeHtml(artist) + '</td>' +
+            '<td class="col-artist">' + escapeHtml(artist) + '</td>' +
             '<td class="col-platform">' + escapeHtml(item.platform) + '</td>' +
             '<td class="col-op"><button class="btn btn-small btn-primary btn-play" onclick="playRankSong(' + idx + ')" style="margin-right:4px">播放</button>' +
               '<button class="btn btn-small btn-import" onclick="importToSongloft(' + idx + ',\'rank-song-' + idx + '\')">导入</button></td></tr>';
@@ -2524,7 +2541,7 @@
         dataAttrs += ' data-extra="' + escapeHtml(extraKeys.join('&')) + '"';
         html += '<div class="rank-card" onclick="openHotSheet(this)" ' + dataAttrs + '>' +
           '<img class="rank-card-cover" src="' + (cover || '') + '" alt="' + safeName + '" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'flex\'" />' +
-          '<div class="rank-card-cover rank-card-cover-fallback" style="display:' + (cover ? 'none' : 'flex') + ';background:linear-gradient(135deg,#e74c3c,#f39c12);font-size:calc(40px * var(--ui-scale, 1));color:rgba(255,255,255,.9)">📋</div>' +
+          '<div class="rank-card-cover rank-card-cover-fallback" style="display:' + (cover ? 'none' : 'flex') + '"><span class="material-symbols-outlined">queue_music</span></div>' +
           '<div class="rank-card-body"><h3>' + safeName + '</h3><p>' + safeDesc + '</p></div></div>';
       });
       html += '</div>';
@@ -2655,7 +2672,7 @@
       if (reset) {
         html = '<div class="table-wrap"><table class="data-table songs hs-song-table"><thead><tr>' +
           '<th style="width:36px"><input type="checkbox" id="hs-select-all" onchange="toggleAllHsSongs(this.checked)" /></th>' +
-          '<th class="col-cover"></th><th>歌曲名</th><th>艺术家</th><th class="col-platform">来源</th><th></th></tr></thead><tbody>';
+          '<th class="col-cover"></th><th>歌曲名</th><th class="col-artist">艺术家</th><th class="col-platform">来源</th><th></th></tr></thead><tbody>';
       }
       songs.forEach(function (item, i) {
         var idx = startIdx + i;
@@ -2667,9 +2684,9 @@
         html += '<tr id="hs-song-' + idx + '">' +
           '<td style="width:36px"><input type="checkbox" class="hs-song-cb" data-idx="' + idx + '" onchange="updateHsBatchBtn()" /></td>' +
           '<td class="col-cover">' + coverHtml + '</td>' +
-          '<td><div class="cell-title">' + escapeHtml(item.title) + durationTag(item.duration) + '</div>' +
+          '<td><div class="cell-title"><span class="cell-name">' + escapeHtml(item.title) + '</span>' + durationTag(item.duration) + '</div>' +
             '<div class="cell-sub">' + escapeHtml(artist) + ' · ' + escapeHtml(item.platform) + '</div></td>' +
-          '<td>' + escapeHtml(artist) + '</td>' +
+          '<td class="col-artist">' + escapeHtml(artist) + '</td>' +
           '<td class="col-platform">' + escapeHtml(item.platform) + '</td>' +
           '<td class="col-op">' +
             '<button class="btn btn-small btn-primary btn-play" onclick="playHsSong(' + idx + ')" style="margin-right:4px">播放</button>' +
@@ -2786,9 +2803,9 @@
           html += '<tr id="hs-song-' + idx + '">' +
             '<td style="width:36px"><input type="checkbox" class="hs-song-cb" data-idx="' + idx + '" onchange="updateHsBatchBtn()" checked /></td>' +
             '<td class="col-cover">' + coverHtml + '</td>' +
-            '<td><div class="cell-title">' + escapeHtml(item.title) + durationTag(item.duration) + '</div>' +
+            '<td><div class="cell-title"><span class="cell-name">' + escapeHtml(item.title) + '</span>' + durationTag(item.duration) + '</div>' +
               '<div class="cell-sub">' + escapeHtml(artist) + ' · ' + escapeHtml(item.platform) + '</div></td>' +
-            '<td>' + escapeHtml(artist) + '</td>' +
+            '<td class="col-artist">' + escapeHtml(artist) + '</td>' +
             '<td class="col-platform">' + escapeHtml(item.platform) + '</td>' +
             '<td class="col-op"><button class="btn btn-small btn-primary btn-play" onclick="playHsSong(' + idx + ')" style="margin-right:4px">播放</button>' +
               '<button class="btn btn-small btn-import" onclick="importToSongloft(' + idx + ',\'hs-song-' + idx + '\')">导入</button></td></tr>';
@@ -3341,7 +3358,7 @@
   function renderTpSongList() {
     var container = document.getElementById('tp-song-list');
     if (!tpSongs.length) { container.innerHTML = '<div class="empty-state">歌单为空</div>'; return; }
-    var html = '<div class="table-wrap"><table class="data-table songs tp-song-table"><thead><tr><th style="width:36px"><input type="checkbox" id="tp-select-all-header" onchange="toggleAllTpSongs(this.checked)" /></th><th class="col-cover"></th><th>歌曲名</th><th>艺术家</th><th></th></tr></thead><tbody>';
+    var html = '<div class="table-wrap"><table class="data-table songs tp-song-table"><thead><tr><th style="width:36px"><input type="checkbox" id="tp-select-all-header" onchange="toggleAllTpSongs(this.checked)" /></th><th class="col-cover"></th><th>歌曲名</th><th class="col-artist">艺术家</th><th></th></tr></thead><tbody>';
     tpSongs.forEach(function (item, idx) {
       var artist = item.singer || '';
       var cover = item.cover || '';
@@ -3354,7 +3371,7 @@
         '<td style="width:36px"><input type="checkbox" class="tp-song-cb" data-idx="' + idx + '" onchange="onTpCbChange(' + idx + ', this.checked)" /></td>' +
         '<td class="col-cover">' + coverHtml + '</td>' +
         '<td><div class="cell-title">' + escapeHtml(item.name || '未知') + durationTag(item.duration) + '</div>' + subLine + '</td>' +
-        '<td>' + escapeHtml(artist) + '</td>' +
+        '<td class="col-artist">' + escapeHtml(artist) + '</td>' +
         '<td class="col-op"><button class="btn btn-small btn-primary btn-play" onclick="playTpSong(' + idx + ', this)" style="margin-right:4px">播放</button><button class="btn btn-small btn-import" onclick="tpImportOne(' + idx + ', this)">导入</button></td></tr>';
     });
     html += '</tbody></table></div>';
@@ -3605,7 +3622,7 @@
     player.classList.add('active');
     gpTitle.textContent = song.name || '未知';
     gpArtist.textContent = song.singer || '';
-    gpCover.src = song.cover || '';
+    setBarCover(song.cover || '');
     applyLyric([], '');
     updateLyricPageMeta();
     // 清除其他页面的行高亮，高亮当前行
@@ -3661,8 +3678,8 @@
       };
       gpTitle.textContent = playItem.title;
       gpArtist.textContent = playItem.artist;
-      if (playItem.artwork) gpCover.src = playItem.artwork;
-      else if (match.cover_url) gpCover.src = hostCoverFor(match);
+      if (playItem.artwork) setBarCover(playItem.artwork);
+      else if (match.cover_url) setBarCover(hostCoverFor(match));
       gpAudio.src = data.data.url;
       var p2 = gpAudio.play();
       if (p2 && p2.catch) { p2.catch(function () { /* 自动播放被拦截时保持静默 */ }); }

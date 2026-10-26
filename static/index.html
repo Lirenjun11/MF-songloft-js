@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>MusicFree Adapter</title>
+  <title>MF</title>
   <script>
     // 主题跟随：宿主会在本页注入 common.js（先于本脚本执行），它会按宿主主题设置
     // <html data-theme> 并下推 Material Design 3 令牌（--md-*）。故这里仅在宿主
@@ -23,21 +23,21 @@
 </head>
 
 <body>
-  <nav class="navbar">
-    <div class="nav-tabs">
-      <button class="nav-tab active" data-tab="home">首页</button>
-      <button class="nav-tab" data-tab="rank">排行榜</button>
-      <button class="nav-tab" data-tab="hotsheet">热门歌单</button>
-      <button class="nav-tab" data-tab="thirdparty">三方歌单</button>
-      <button class="nav-tab" data-tab="settings">设置</button>
-    </div>
-  </nav>
+  <header class="navbar">
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-tab="home"><span class="material-symbols-outlined">home</span><span>首页</span></button>
+      <button class="nav-tab" data-tab="rank"><span class="material-symbols-outlined">leaderboard</span><span>排行榜</span></button>
+      <button class="nav-tab" data-tab="hotsheet"><span class="material-symbols-outlined">library_music</span><span>热门歌单</span></button>
+      <button class="nav-tab" data-tab="thirdparty"><span class="material-symbols-outlined">playlist_add</span><span>三方歌单</span></button>
+      <button class="nav-tab" data-tab="settings"><span class="material-symbols-outlined">settings</span><span>设置</span></button>
+    </nav>
+  </header>
 
   <div class="content">
     <!-- 首页：搜索音乐 + 音乐列表 -->
     <section class="tab-page active" data-page="home">
       <div id="no-plugin-tip" class="card tip-card" style="display:none">
-        <div class="tip-icon">&#127925;</div>
+        <div class="tip-icon"><span class="material-symbols-outlined">library_music</span></div>
         <div class="tip-body">
           <div class="tip-title">还没有可用的插件</div>
           <div class="tip-desc">请先到「设置」页面安装 MusicFree 插件，才能搜索和播放音乐。</div>
@@ -47,16 +47,19 @@
       <div id="search-bar" class="search-bar">
         <div class="form-row">
           <!-- 新增搜索类型下拉框 -->
-          <select id="search-type" class="form-control" style="width: 80px; margin-right: 8px;">
+          <select id="search-type" class="form-control search-type-select">
             <option value="music">单曲</option>
             <option value="sheet">歌单</option>
           </select>
-          <input id="search-keyword" type="text" placeholder="输入歌名、歌手或歌单名搜索..." />
+          <div class="search-field">
+            <span class="material-symbols-outlined">search</span>
+            <input id="search-keyword" type="text" placeholder="搜索歌曲、歌手或歌单" />
+          </div>
           <button id="search-btn" class="btn btn-primary">搜索</button>
         </div>
       </div>
       <div id="hot-songs" class="card" style="display:none">
-        <h2>热门歌曲</h2>
+        <h2><span class="material-symbols-outlined">music_note</span>热门歌曲</h2>
         <div id="hot-songs-grid" class="hot-songs-grid"></div>
       </div>
       <div id="search-results-wrap" style="display:none">
@@ -74,13 +77,13 @@
     <!-- 排行榜 -->
     <section class="tab-page" data-page="rank">
       <div class="card">
-        <h2>排行榜</h2>
+        <h2><span class="material-symbols-outlined">leaderboard</span>排行榜</h2>
         <div id="rank-tabs" class="rank-tabs"></div>
         <div id="rank-list">加载中...</div>
       </div>
       <div id="rank-detail" class="card" style="display:none">
         <div class="rank-detail-header">
-          <button class="btn btn-small" id="rank-back-btn">← 返回</button>
+          <button class="btn btn-small btn-secondary" id="rank-back-btn"><span class="material-symbols-outlined">arrow_back</span>返回</button>
           <h2 id="rank-detail-title">榜单详情</h2>
         </div>
         <div id="rank-detail-songs"></div>
@@ -90,13 +93,13 @@
     <!-- 热门歌单 -->
     <section class="tab-page" data-page="hotsheet">
       <div class="card">
-        <h2>热门歌单</h2>
+        <h2><span class="material-symbols-outlined">library_music</span>热门歌单</h2>
         <div id="hs-tags" class="rank-tabs"></div>
         <div id="hs-list">加载中...</div>
       </div>
       <div id="hs-detail" class="card" style="display:none">
         <div class="rank-detail-header">
-          <button class="btn btn-small" id="hs-back-btn">← 返回</button>
+          <button class="btn btn-small btn-secondary" id="hs-back-btn"><span class="material-symbols-outlined">arrow_back</span>返回</button>
           <h2 id="hs-detail-title">歌单详情</h2>
         </div>
         <div id="hs-detail-songs"></div>
@@ -106,7 +109,7 @@
     <!-- 三方歌单 -->
     <section class="tab-page" data-page="thirdparty">
       <div class="card">
-        <h2>三方歌单导入</h2>
+        <h2><span class="material-symbols-outlined">playlist_add</span>三方歌单导入</h2>
         <div class="form-row tp-input-row">
           <select id="tp-platform" class="form-control tp-platform-select">
             <option value="kugou">酷狗</option>
@@ -136,7 +139,7 @@
     <!-- 设置：播放设置 + 已安装插件 + 添加插件 + 排行榜管理 -->
     <section class="tab-page" data-page="settings">
       <div class="card">
-        <h2>播放设置</h2>
+        <h2><span class="material-symbols-outlined">tune</span>播放设置</h2>
         <div class="setting-item">
           <div class="setting-info">
             <div class="setting-name">默认音质</div>
@@ -163,7 +166,7 @@
         <div id="takeover-status"></div>
       </div>
       <div class="card">
-        <h2>外观设置</h2>
+        <h2><span class="material-symbols-outlined">palette</span>外观设置</h2>
         <div class="setting-item">
           <div class="setting-info">
             <div class="setting-name">界面字号缩放</div>
@@ -177,7 +180,7 @@
         <div id="ui-scale-status"></div>
       </div>
       <div class="card">
-        <h2>外部搜索接口</h2>
+        <h2><span class="material-symbols-outlined">api</span>外部搜索接口</h2>
         <p style="font-size:calc(13px * var(--ui-scale, 1));color:var(--text-sub);margin:0 0 10px">供外部系统调用的标准化搜索接口，支持通过关键词搜索歌曲并返回播放地址。</p>
         <div class="form-row" style="align-items:center">
           <label style="white-space:nowrap;font-size:calc(14px * var(--ui-scale, 1))">请求方式</label>
@@ -223,27 +226,30 @@
         </details>
       </div>
       <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <h2 style="margin:0">已安装的插件</h2>
-          <div style="display:flex;gap:8px">
-            <button class="btn btn-small" onclick="openAddPluginModal()">+ 添加插件</button>
+        <div class="card-head-row">
+          <h2><span class="material-symbols-outlined">extension</span>已安装的插件</h2>
+          <div class="card-head-actions">
+            <button class="btn btn-small" onclick="openAddPluginModal()">添加插件</button>
             <button class="btn btn-small" onclick="openSubModal()">订阅设置</button>
             <button class="btn btn-small" onclick="openSubModalAndUpdate()">全部更新</button>
           </div>
         </div>
         <div id="plugin-list" style="margin-top:10px">加载中...</div>
       </div>
-      </div>
 
     </section>
   </div>
 
-  <!-- 底部播放条（形制对齐宿主 DesktopPlayer：顶栏细进度 + 左歌曲信息 / 中播放控制+时间 / 右工具栏） -->
+  <!-- 底部播放条（宿主新版形制：右下浮起圆角卡片 + 顶沿细进度 + 封面色氛围层） -->
   <div id="global-player">
+    <div class="gp-glow" id="gp-glow" aria-hidden="true"></div>
     <input id="gp-hp-seek" type="range" min="0" max="0" value="0" step="1" />
     <div class="gp-main">
       <div class="gp-info">
-        <img id="gp-cover" alt="cover" />
+        <div class="gp-cover-wrap">
+          <img id="gp-cover" alt="cover" />
+          <span class="gp-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
         <div id="gp-meta">
           <div id="gp-title">未播放</div>
           <div id="gp-artist"></div>
@@ -401,7 +407,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn" onclick="updateAllSubscriptions()"><span style="margin-right:4px">&#8635;</span>全部更新</button>
+        <button class="btn" onclick="updateAllSubscriptions()"><span class="material-symbols-outlined">refresh</span>全部更新</button>
         <button class="btn btn-primary" onclick="closeSubModal()">关闭</button>
       </div>
     </div>
@@ -427,17 +433,14 @@
           </div>
         </div>
         <!-- 分隔线 -->
-        <div style="position:relative;text-align:center;margin:14px 0">
-          <hr style="border:none;border-top:1px solid var(--border);margin:0" />
-          <span style="position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:var(--surface);padding:0 12px;font-size:calc(12px * var(--ui-scale, 1));color:var(--text-sub)">或</span>
-        </div>
+        <div class="form-divider"><span>或</span></div>
         <!-- 文件上传 -->
         <div>
           <label style="display:block;font-size:calc(13px * var(--ui-scale, 1));font-weight:600;margin-bottom:8px">通过本地文件安装</label>
           <div id="plugin-drop-zone" class="drop-zone">
             <input id="plugin-file-input" type="file" accept=".js,text/javascript" style="display:none" />
             <div class="drop-zone-inner">
-              <div class="drop-zone-icon">&#128229;</div>
+              <div class="drop-zone-icon"><span class="material-symbols-outlined">upload_file</span></div>
               <div class="drop-zone-text">点击选择文件或拖拽 .js 文件到此处</div>
               <div id="plugin-file-name" class="drop-zone-file"></div>
             </div>
