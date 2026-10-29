@@ -646,6 +646,8 @@
     });
   }
 
+  window.heroPlay = function () { searchHotSong(0); };
+
   window.searchHotSong = function (idx) {
     var songs = window._hotSongs;
     if (!songs || !songs[idx]) return;
@@ -765,8 +767,7 @@
         try {
           var r = JSON.parse(xhr.responseText);
           if (xhr.status === 201 && r.count > 0) {
-            btn.textContent = '已导入';
-            btn.classList.add('btn-imported');
+            if (btn) { btn.textContent = '已导入'; btn.classList.add('btn-imported'); }
             // 如果选择了歌单，添加歌曲到歌单
             if (playlistId && r.songs && r.songs.length > 0) {
               addSongsToPlaylist(playlistId, r.songs.map(function(s){return s.id;}));
@@ -1174,6 +1175,10 @@
   var currentVolume = 50;
   var volPrev = 50;
   var volDragging = false;
+  var volDragEndAt = 0;       // 松手时刻：这段时间内忽略宿主回传，避免滑块被拽回
+  var volRafPending = false;  // 音量下发已排入下一帧
+  var volPendingValue = 50;   // 待下发的音量（rAF 合并后只发最新值）
+  var volIdleTimer = null;
   var modeMenuEl = document.getElementById('gp-mode-menu');
   var modeBtns = [
     document.getElementById('gp-hp-mode'),
@@ -1222,30 +1227,70 @@
     return 'volume_up';
   }
 
-  function setVolumeUI(v, fromHost) {
-    currentVolume = Math.max(0, Math.min(100, Number(v) || 0));
+  // 图标与提示只在真正变化时写 DOM：拖动时每帧刷无障碍树会明显掉帧
+  function paintVolumeIcon() {
     var icon = volumeIconName(currentVolume);
+    var tip = currentVolume > 0 ? '静音' : '取消静音';
     volBtns.forEach(function (b) {
       if (!b) return;
       var i = b.querySelector('.material-symbols-outlined');
-      if (i) i.textContent = icon;
-      b.title = currentVolume > 0 ? '静音' : '取消静音';
+      if (i && i.textContent !== icon) i.textContent = icon;
+      if (b.title !== tip) b.title = tip;
     });
-    if (!volDragging || fromHost) {
-      volSliders.forEach(function (s) {
-        if (s && Number(s.value) !== Math.round(currentVolume)) s.value = Math.round(currentVolume);
-      });
+  }
+
+  function paintVolumeSlider() {
+    var pct = Math.round(currentVolume) + '%';
+    volSliders.forEach(function (s) {
+      if (!s) return;
+      // 拖动中不回写 value：回写会打断原生拖拽手势（表现为滑块被拽回去）
+      if (!volDragging && Number(s.value) !== Math.round(currentVolume)) {
+        s.value = Math.round(currentVolume);
+      }
+      s.style.setProperty('--vol', pct);
+    });
+  }
+
+  // fromHost = 宿主回传。拖动中与松手后 320ms 内一律忽略：
+  // 宿主那边稍旧的音量若写回来，滑块会被拽回去，手感就是「拖不动 / 回弹」。
+  function setVolumeUI(v, fromHost) {
+    if (fromHost === true && (volDragging || Date.now() - volDragEndAt < 320)) return;
+    currentVolume = Math.max(0, Math.min(100, Number(v) || 0));
+    paintVolumeIcon();
+    paintVolumeSlider();
+  }
+
+  // 真正下发音量。拖动时靠 rAF 合并，一帧最多一次 setVolume，
+  // 避免几十次跨进程调用把宿主消息队列打满、手感发滞。
+  function flushVolume() {
+    volRafPending = false;
+    var target = volPendingValue;
+    if (takeoverActive) {
+      var sp = window.SongloftPlugin;
+      if (sp && sp.player && sp.player.setVolume) {
+        Promise.resolve(sp.player.setVolume(target)).catch(function () {});
+      }
+    } else {
+      try { gpAudio.volume = target / 100; } catch (e) { /* ignore */ }
     }
   }
 
   function applyVolume(v, opts) {
     setVolumeUI(v, opts && opts.fromHost);
-    if (takeoverActive) {
-      var sp = window.SongloftPlugin;
-      if (sp && sp.player && sp.player.setVolume) Promise.resolve(sp.player.setVolume(currentVolume)).catch(function () {});
-    } else {
-      try { gpAudio.volume = currentVolume / 100; } catch (e) { /* ignore */ }
-    }
+    volPendingValue = currentVolume;
+    if (volRafPending) return;
+    volRafPending = true;
+    // 一帧合并一次下发；同时挂 32ms 定时兜底：
+    // 后台标签页/被节流的 WebView 里 rAF 可能长时间不触发，只靠它会让
+    // volRafPending 永远为真，之后所有音量都发不出去（表现为滑杆拖了没反应）。
+    var done = false;
+    var run = function () {
+      if (done) return;
+      done = true;
+      flushVolume();
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    setTimeout(run, 32);
   }
 
   function toggleMute() {
@@ -1296,9 +1341,68 @@
     });
     volSliders.forEach(function (s) {
       if (!s) return;
-      s.addEventListener('input', function () { volDragging = true; applyVolume(s.value); });
-      s.addEventListener('change', function () { volDragging = false; applyVolume(s.value); });
+      var wrap = s.closest ? s.closest('.hp-vol') : null;
+
+      function markDragging() {
+        volDragging = true;
+        if (wrap) wrap.classList.add('expanded');
+      }
+
+      // 松手 / 键盘停止调节：解除拖动保护，并把最终值补发一次
+      function endDrag() {
+        volDragging = false;
+        volDragEndAt = Date.now();
+        volPendingValue = currentVolume;
+        if (!volRafPending) flushVolume();   // 已有 pending 就交给下一帧，不必重复下发
+        if (volIdleTimer) clearTimeout(volIdleTimer);
+        // 松手后再停留一会儿才收起滑杆，避免在边缘点击时闪一下就消失
+        volIdleTimer = setTimeout(function () {
+          if (wrap) wrap.classList.remove('expanded');
+        }, 900);
+      }
+
+      s.addEventListener('pointerdown', markDragging);
+      s.addEventListener('input', function () {
+        markDragging();
+        applyVolume(s.value);
+        // 键盘方向键 / 点轨道没有 pointerup，用静默计时兜底
+        if (volIdleTimer) clearTimeout(volIdleTimer);
+        volIdleTimer = setTimeout(endDrag, 700);
+      });
+      s.addEventListener('pointerup', endDrag);
+      s.addEventListener('pointercancel', endDrag);
+      s.addEventListener('change', endDrag);
+      // 键盘 Tab 聚焦也要看得见滑杆。收起时机仍由 endDrag 的计时器决定，
+      // 所以鼠标点完 900ms 后照样会收；不能用 CSS 焦点伪类，见 style.css 那条注释。
+      s.addEventListener('focus', function () {
+        if (wrap) wrap.classList.add('expanded');
+      });
+      s.addEventListener('blur', function () {
+        volDragging = false;
+        if (volIdleTimer) { clearTimeout(volIdleTimer); volIdleTimer = null; }
+        if (wrap) wrap.classList.remove('expanded');
+      });
     });
+
+    // 时间戳 / 加粗进度条只在「真·键盘导航」时点亮（见 style.css 那条注释）。
+    // 鼠标点过音量滑杆后焦点会留在播放条内部，:focus-within 会让这两处一直亮着不消失。
+    var kbNav = false;
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') kbNav = true;
+    }, true);
+    document.addEventListener('pointerdown', function () {
+      kbNav = false;
+      if (player) player.classList.remove('kb-nav');
+    }, true);
+    if (player) {
+      player.addEventListener('focusin', function () {
+        if (kbNav) player.classList.add('kb-nav');
+      });
+      player.addEventListener('focusout', function (e) {
+        if (!player.contains(e.relatedTarget)) player.classList.remove('kb-nav');
+      });
+    }
+
     var lyHq = document.getElementById('ly-hq-btn');
     if (lyHq) lyHq.addEventListener('click', function () {
       if (hqPanelEl && hqPanelEl.classList.contains('open')) closeHostQueue();
@@ -1691,7 +1795,10 @@
   // 顶部细进度条已播放比例（range 轨道用 CSS 变量 --p 画渐变填充，不额外加 DOM）
   function setHpProgress(t, dur) {
     var pct = dur > 0 ? Math.max(0, Math.min(100, (Number(t) || 0) / dur * 100)) : 0;
-    hpSeek.style.setProperty('--p', pct.toFixed(2) + '%');
+    var p = pct.toFixed(2) + '%';
+    hpSeek.style.setProperty('--p', p);
+    // 窄屏把进度画成播放条顶沿细线，需要把比例同步到容器上
+    if (player) player.style.setProperty('--p', p);
   }
 
   // 取封面地址：宿主回传的 cover_url 指向曲库认证接口（/api/v1/songs/{id}/cover），
@@ -1743,12 +1850,12 @@
   function syncLocalBarFromAudio() {
     if (takeoverActive) return;
     var dur = gpAudio.duration || 0;
-    hpDur.textContent = fmtTime(dur);
+    if (hpDur) hpDur.textContent = fmtTime(dur);
     hpSeek.max = Math.max(0, Math.floor(dur));
     if (!seekingLocal) {
       var t = gpAudio.currentTime || 0;
       hpSeek.value = Math.floor(t);
-      hpCur.textContent = fmtTime(t);
+      if (hpCur) hpCur.textContent = fmtTime(t);
     }
     setHpProgress(hpSeek.value, dur);
     setPlayIcon(hpPlayBtn, !gpAudio.paused);
@@ -1779,11 +1886,11 @@
       fetchHostLyric(cs, newLyricToken());
     }
     var dur = s.duration || (cs && cs.duration) || 0;
-    hpDur.textContent = fmtTime(dur);
+    if (hpDur) hpDur.textContent = fmtTime(dur);
     hpSeek.max = Math.max(0, Math.floor(dur));
     if (!seekingHost) {
       hpSeek.value = Math.floor(s.current_time || 0);
-      hpCur.textContent = fmtTime(s.current_time || 0);
+      if (hpCur) hpCur.textContent = fmtTime(s.current_time || 0);
     }
     setHpProgress(hpSeek.value, dur);
     setPlayIcon(hpPlayBtn, !!s.is_playing);
@@ -1834,7 +1941,7 @@
     hpPlayBtn.addEventListener('click', togglePlayback);
     hpSeek.addEventListener('input', function () {
       if (takeoverActive) seekingHost = true; else seekingLocal = true;
-      hpCur.textContent = fmtTime(hpSeek.value);
+      if (hpCur) hpCur.textContent = fmtTime(hpSeek.value);
       setHpProgress(hpSeek.value, currentDuration());
     });
     hpSeek.addEventListener('change', function () {
@@ -1847,6 +1954,27 @@
     if (hpNextBtn) hpNextBtn.addEventListener('click', playNext);
     var lyOpenBtn = document.getElementById('ly-open-btn');
     if (lyOpenBtn) lyOpenBtn.addEventListener('click', openLyricPage);
+
+    // 收藏：把当前播放的歌曲导入宿主音乐库（宿主接管播放时没有可导入的条目）
+    var likeBtn = document.getElementById('gp-hp-like');
+    if (likeBtn) {
+      likeBtn.addEventListener('click', function () {
+        if (!currentPlayItem) {
+          showToast('宿主接管播放时无需收藏', true);
+          return;
+        }
+        if (likeBtn.dataset.busy === '1' || likeBtn.classList.contains('active')) return;
+        likeBtn.dataset.busy = '1';
+        doImport(currentPlayItem, null, null, function (err) {
+          likeBtn.dataset.busy = '0';
+          if (err) { showToast('收藏失败：' + (err.message || '未知错误'), true); return; }
+          likeBtn.classList.add('active');
+          likeBtn.querySelector('.material-symbols-outlined').textContent = 'favorite';
+          likeBtn.title = '已收藏到音乐库';
+          showToast('已收藏到音乐库');
+        });
+      });
+    }
     if (hqBtn && hqPanelEl) {
       hqBtn.addEventListener('click', function () {
         if (hqPanelEl.classList.contains('open')) closeHostQueue();
@@ -1964,7 +2092,11 @@
     }).catch(function () { /* 宿主桥不可用或读取失败：保持内置播放器 */ });
   }
 
+  // 当前播放条目（本地播放时才有；宿主接管播放时为空），供播放条「收藏」使用
+  var currentPlayItem = null;
+
   function resolveAndPlay(item, quality) {
+    currentPlayItem = item || null;
     player.classList.add('active');
     gpTitle.textContent = item.title || '未知';
     gpArtist.textContent = Array.isArray(item.artist) ? item.artist.join(', ') : (item.artist || '');

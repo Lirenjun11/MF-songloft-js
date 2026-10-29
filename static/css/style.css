@@ -69,8 +69,8 @@
 
   /* 尺寸 */
   --header-h: 60px;
-  --player-h: 84px;
-  --player-gap: 12px;
+  --player-h: 72px;
+  --player-gap: 16px;
 
   /* 界面字号缩放（设置 › 界面字号缩放写入，1 = 100%） */
   --ui-scale: 1;
@@ -763,184 +763,145 @@ input[type="range"] { accent-color: var(--primary); }
   color: var(--text-sub);
 }
 
-/* ── 9. 底部播放条（对齐宿主新版：右下浮起的圆角卡片 + 顶沿细进度）──────
- * 宿主播放条是「悬浮圆角卡片」而不是通栏直角条，这里保持一致；顶沿细进度条
- * 由 #gp-hp-seek 绝对定位到卡片顶端，靠容器 overflow:hidden 裁出圆角。 */
+/* ── 9. 底部播放条（1:1 复刻飞牛音乐）────────────────────────────────────
+ * 实测参数（来自 lirjaaa.fnos.net/music）：
+ *   容器 768×72、radius 44px、padding 0 16px、gap 8px
+ *   background rgba(0,0,0,.2) + backdrop-filter blur(12px)
+ *   border 1px solid rgba(255,255,255,.12)
+ *   左 transport 200×48（按钮 40 / 播放 48，图标 18 / 20）
+ *   中 center 320×72（行高 38：封面 38 + 歌名 16/600 + 歌手 11 + 更多 18；下方 2px 进度）
+ *   右 actions 208×40（4 个 40×40 按钮，图标 18）
+ * 悬停时进度条加粗到 6px 并显示两端时间。 */
 
 #global-player {
   position: fixed;
-  left: var(--player-gap);
-  right: var(--player-gap);
-  bottom: calc(var(--player-gap) + var(--sl-safe-bottom, env(safe-area-inset-bottom, 0px)));
-  display: none;
-  flex-direction: column;
-  height: var(--player-h);
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-3);
-  color: var(--text);
-  z-index: 200;
-}
-#global-player.active { display: flex; }
-
-/* 封面氛围层：把当前封面模糊后压成一层薄色雾，播放条随歌曲「换肤」。
- * 只做装饰，不动底色，所以文字对比度仍由 --surface 保证；降低透明度 / 增强
- * 对比度（宿主 a11y 偏好）时直接关掉。 */
-.gp-glow {
-  position: absolute;
-  inset: -30% -8% auto -8%;
-  height: 170%;
-  z-index: 0;
-  background-position: center;
-  background-size: cover;
-  /* brightness 压一下：浅色封面（白底专辑）也不会把播放条冲成一片亮色，
-   * 保证 title/artist 的对比度始终由 --surface 兜底 */
-  filter: blur(40px) saturate(2) brightness(.58);
-  opacity: .3;
-  pointer-events: none;
-  transition: opacity .4s ease;
-}
-/* 亮色主题下同一层色雾会发灰发脏，改成「淡淡的水彩色」：提亮 + 低不透明度 */
-html[data-theme="light"] .gp-glow {
-  filter: blur(40px) saturate(1.5) brightness(1.08);
-  opacity: .16;
-}
-.gp-glow[data-empty="1"] { opacity: 0; }
-html[data-reduce-transparency="true"] .gp-glow,
-html[data-increase-contrast="true"] .gp-glow { display: none; }
-/* 玻璃边缘高光：有主题包材质色就用，没有就退回极淡的内阴影 */
-#global-player::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  border-radius: inherit;
-  pointer-events: none;
-  box-shadow: inset 0 1px 0 var(--sl-theme-glass-border, rgba(255, 255, 255, .06));
-}
-
-/* 顶沿通栏细进度：--p 为已播放比例（JS 写入） */
-#gp-hp-seek {
-  position: absolute;
-  top: 0;
   left: 0;
   right: 0;
-  z-index: 2;
-  width: 100%;
-  height: 14px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
+  bottom: calc(16px + var(--sl-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  margin: 0 auto;
+  width: calc(100% - 32px);
+  max-width: 768px;
+  height: 72px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  background: rgba(0, 0, 0, .2);
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 44px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  z-index: 200;
+  transition: width .22s cubic-bezier(.4, 0, .2, 1);
 }
-#gp-hp-seek::-webkit-slider-runnable-track {
-  height: 3px;
-  border: none;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--primary), var(--tertiary) var(--p, 0%), var(--surface-highest) var(--p, 0%));
+#global-player.active { display: flex; }
+html[data-theme="light"] #global-player {
+  background: rgba(255, 255, 255, .72);
+  border-color: rgba(0, 0, 0, .08);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
 }
-#gp-hp-seek::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  margin-top: -3.5px;
-  border: none;
-  border-radius: 50%;
-  background: var(--primary);
-  box-shadow: 0 0 0 3px var(--surface), var(--shadow-1);
-  opacity: 0;
-  transition: opacity .15s, width .15s, height .15s;
-}
-#global-player:hover #gp-hp-seek::-webkit-slider-thumb,
-#gp-hp-seek:focus::-webkit-slider-thumb { opacity: 1; }
-#gp-hp-seek:active::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4.5px; opacity: 1; }
-@media (hover: none) {
-  #gp-hp-seek::-webkit-slider-thumb { opacity: 1; width: 12px; height: 12px; margin-top: -4.5px; }
+html[data-reduce-transparency="true"] #global-player {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--surface-high);
 }
 
-/* 三段式：左信息 / 中控制 / 右工具栏 */
 .gp-main {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  min-height: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px 0;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
 }
-.gp-info {
-  flex: 3 1 0;
-  min-width: 0;
+
+/* ── 左：上一首 / 播放 / 下一首（固定 200px）── */
+.gp-transport {
+  flex: none;
+  width: 200px;
+  height: 48px;
   display: flex;
   align-items: center;
-  gap: 12px;
+}
+.hp-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, .8);
+  cursor: pointer;
+  transition: background .16s, color .16s, transform .16s ease;
+}
+html[data-theme="light"] .hp-btn { color: rgba(0, 0, 0, .72); }
+.hp-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+html[data-theme="light"] .hp-btn:hover { background: rgba(0, 0, 0, .06); color: #111; }
+.hp-btn:active { transform: scale(.95); }
+.hp-btn .material-symbols-outlined { font-size: calc(18px * var(--ui-scale, 1)); }
+.hp-btn:disabled { opacity: .35; cursor: default; }
+.hp-btn:disabled:hover { background: transparent; }
+
+.hp-btn-main { width: 48px; height: 48px; color: rgba(255, 255, 255, .92); }
+html[data-theme="light"] .hp-btn-main { color: rgba(0, 0, 0, .82); }
+.hp-btn-main:hover { color: #fff; }
+html[data-theme="light"] .hp-btn-main:hover { color: #111; }
+.hp-btn-main .material-symbols-outlined { font-size: calc(20px * var(--ui-scale, 1)); }
+
+/* ── 中：封面 + 歌名 + 进度（固定 320px）── */
+.gp-center {
+  flex: none;
+  width: 320px;
+  height: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.gp-track {
+  width: 320px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .gp-cover-wrap {
   position: relative;
   flex: none;
-  width: 50px;
-  height: 50px;
-  border-radius: var(--radius-sm);
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
   overflow: hidden;
-  background: var(--surface-highest);
-  box-shadow: var(--shadow-1);
+  background: rgba(255, 255, 255, .08);
+  cursor: pointer;
 }
 #gp-cover {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  cursor: pointer;
   transition: transform .25s ease;
 }
 .gp-cover-wrap:hover #gp-cover { transform: scale(1.06); }
 
-/* 播放中的均衡器徽标：贴在封面左下角，暂停即消失 */
-.gp-eq {
-  position: absolute;
-  left: 5px;
-  bottom: 5px;
-  display: none;
-  align-items: flex-end;
-  gap: 2px;
-  height: 13px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, .58);
-  pointer-events: none;
-}
-#global-player.playing .gp-eq { display: flex; }
-.gp-eq i {
-  width: 3px;
-  height: 4px;
-  border-radius: 1px;
-  background: #fff;
-  animation: gp-eq .9s ease-in-out infinite;
-}
-.gp-eq i:nth-child(2) { animation-delay: .18s; }
-.gp-eq i:nth-child(3) { animation-delay: .36s; }
-@keyframes gp-eq {
-  0%, 100% { height: 4px; }
-  50% { height: 9px; }
-}
-#gp-meta { flex: 1 1 auto; min-width: 0; }
+#gp-meta { min-width: 0; max-width: 234px; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
 #gp-title {
-  font-size: calc(14px * var(--ui-scale, 1));
-  font-weight: 500;
+  font-size: calc(16px * var(--ui-scale, 1));
+  font-weight: 600;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #gp-artist {
-  margin-top: 2px;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-scale, 1));
+  line-height: 14px;
   color: var(--text-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -948,90 +909,199 @@ html[data-increase-contrast="true"] .gp-glow { display: none; }
 }
 #gp-audio { display: none; }
 
-.gp-controls {
-  flex: 4 1 0;
-  min-width: 0;
+/* 更多（这里放歌词入口，飞牛该位置是「更多操作」） */
+.gp-more {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text-sub);
+  cursor: pointer;
+  transition: color .16s;
 }
-.gp-cc-row { display: flex; align-items: center; gap: 6px; }
-.gp-cc-row .gpm-only { display: none; }
+.gp-more:hover { color: var(--text); }
+.gp-more .material-symbols-outlined { font-size: calc(18px * var(--ui-scale, 1)); }
 
-.hp-times {
+/* 进度：默认 2px，hover 加粗并显示时间 */
+.gp-progress {
+  position: relative;
+  width: 320px;
+  height: 2px;
+  flex: none;
+}
+.gp-bar {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .16);
+  overflow: hidden;
+  transition: height .2s, top .2s;
+}
+html[data-theme="light"] .gp-bar { background: rgba(0, 0, 0, .12); }
+.gp-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--p, 0%);
+  border-radius: 999px;
+  background: var(--primary);
+}
+.gp-times {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
   display: flex;
-  align-items: center;
-  line-height: 1;
-  font-size: calc(11px * var(--ui-scale, 1));
+  justify-content: space-between;
+  font-size: calc(14px * var(--ui-scale, 1));
+  font-weight: 600;
   color: var(--text-sub);
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity .18s, transform .24s cubic-bezier(.22, 1, .36, 1);
+  pointer-events: none;
 }
-#gp-hp-cur::after { content: ' / '; }
+/* 时间戳与加粗进度条：只由「鼠标落在进度条热区」或 JS 的 .kb-nav（真键盘导航）触发。
+   不能写成 #global-player:hover —— 那样鼠标移到播放条任意位置都会亮，太吵。
+   .gp-progress 自身只有 2px 高，但 #gp-hp-seek 是它的后代（高 14px 的热区），
+   后代被悬停时祖先同样算 :hover，所以这里正好等于「鼠标在进度条上」。 */
+.gp-progress:hover .gp-times,
+#global-player.kb-nav .gp-times { opacity: 1; transform: translateY(0); }
+.gp-progress:hover .gp-bar,
+#global-player.kb-nav .gp-bar { height: 6px; top: -2px; }
 
-.hp-btn {
-  flex: none;
-  width: 38px;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+#gp-hp-seek {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: -6px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  width: auto;
   border: none;
-  border-radius: 50%;
+  -webkit-appearance: none;
+  appearance: none;
   background: transparent;
-  color: var(--text);
+  opacity: 0;
   cursor: pointer;
-  transition: background .18s, box-shadow .18s;
+  z-index: 2;
 }
-.hp-btn:hover { background: var(--surface-high); }
-.hp-btn .material-symbols-outlined { font-size: calc(22px * var(--ui-scale, 1)); }
-.hp-btn:disabled { opacity: .35; cursor: default; }
-.hp-btn:disabled:hover { background: transparent; }
+#gp-hp-seek::-webkit-slider-runnable-track { height: 14px; background: transparent; }
+#gp-hp-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: none;
+  background: transparent;
+}
 
-.hp-btn-main {
-  width: 40px;
+/* ── 右：工具区（固定 208px）── */
+.gp-actions {
+  flex: none;
+  width: 208px;
   height: 40px;
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.hp-btn-main:hover { background: var(--primary); box-shadow: var(--shadow-1); }
-.hp-btn-main .material-symbols-outlined { font-size: calc(24px * var(--ui-scale, 1)); }
-
-.hp-icon-btn {
-  flex: none;
-  width: 38px;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-sub);
-  cursor: pointer;
-  transition: background .18s, color .18s;
-}
-.hp-icon-btn:hover { background: var(--surface-high); color: var(--text); }
-.hp-icon-btn.active { color: var(--primary); }
-.hp-icon-btn .material-symbols-outlined { font-size: calc(20px * var(--ui-scale, 1)); }
-
-.gp-toolbar {
-  flex: 3 1 0;
-  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+}
+.hp-icon-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, .8);
+  cursor: pointer;
+  transition: background .16s, color .16s;
+}
+html[data-theme="light"] .hp-icon-btn { color: rgba(0, 0, 0, .72); }
+.hp-icon-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+html[data-theme="light"] .hp-icon-btn:hover { background: rgba(0, 0, 0, .06); color: #111; }
+.hp-icon-btn.active { color: var(--primary); }
+.hp-icon-btn .material-symbols-outlined { font-size: calc(18px * var(--ui-scale, 1)); }
+
+/* 音量：悬停/展开时向左展开滑杆（不挤占布局） */
+.hp-vol { position: relative; width: 40px; height: 40px; flex: none; }
+.hp-vol-range {
+  position: absolute;
+  right: 36px;
+  top: 50%;
+  width: 100px;
+  height: 24px;                 /* 加高热区：轨道 4px，但可抓范围 24px */
+  margin: 0;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  touch-action: none;           /* 触屏拖动时不触发页面滚动 */
+  transform: translateY(-50%) translateX(6px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+/* 展开态：悬停 / JS 托管的 .expanded。
+   这里绝不能用 :focus-within 或 :focus-visible —— 鼠标点一下 range 它就获得焦点，
+   且 Chrome 对 range 的 :focus-visible 在指针聚焦时同样匹配，
+   焦点不走，滑杆就永久停留、再也不自动收起（PC 端实测症状）。
+   键盘可达性由 JS 在 focus 时补 .expanded、blur 时移除。 */
+.hp-vol:hover .hp-vol-range,
+.hp-vol.expanded .hp-vol-range {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+.hp-vol-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right,
+    var(--primary) 0%, var(--primary) var(--vol, 50%),
+    rgba(255, 255, 255, .15) var(--vol, 50%), rgba(255, 255, 255, .15) 100%);
+  transition: height .16s ease;
+}
+.hp-vol:hover .hp-vol-range::-webkit-slider-runnable-track,
+.hp-vol.expanded .hp-vol-range::-webkit-slider-runnable-track { height: 5px; }
+
+/* 可抓的滑块：原来 thumb 是 0×0，只能看轨道填色、没有手感 */
+.hp-vol-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;           /* (4 - 13) / 2，让滑块与轨道同心 */
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 2px 6px rgba(0, 0, 0, .3);
+  transition: transform .14s ease, box-shadow .14s ease;
+}
+.hp-vol-range:active::-webkit-slider-thumb {
+  transform: scale(1.25);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 0 7px rgba(255, 255, 255, .14);
 }
 
-.hp-vol { display: flex; align-items: center; }
-.hp-vol-range {
-  width: 84px;
-  height: 20px;
-  margin: 0;
-  cursor: pointer;
-  accent-color: var(--primary);
+/* 触屏（无 hover）没有悬停可言：滑杆常驻，宽度收窄少抢空间 */
+@media (hover: none) {
+  .hp-vol-range {
+    opacity: 1;
+    pointer-events: auto;
+    width: 84px;
+    right: 32px;
+    transform: translateY(-50%);
+  }
 }
 
 /* 播放模式浮层 */
@@ -1297,7 +1367,7 @@ html[data-reduce-transparency="true"] .ly-bg { display: none; }
 .host-queue {
   position: fixed;
   right: calc(var(--player-gap) + 4px);
-  bottom: calc(var(--player-h) + var(--player-gap) * 2 + var(--sl-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  bottom: calc(var(--player-h) + var(--player-gap) + 12px + var(--sl-safe-bottom, env(safe-area-inset-bottom, 0px)));
   width: 400px;
   max-width: calc(100vw - 32px);
   max-height: 56vh;
@@ -1805,7 +1875,7 @@ html[data-reduce-transparency="true"] .modal-overlay {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--player-h) + var(--player-gap) * 2);
+  bottom: calc(var(--player-h) + 12px);
   margin: 0 auto;
   width: fit-content;
   max-width: calc(100% - 32px);
@@ -1852,7 +1922,7 @@ html[data-reduce-transparency="true"] .modal-overlay {
 
 /* 窄屏：品牌收起、标签横向滚动（不换行，避免页头高度变化打断 sticky 计算） */
 @media (max-width: 720px) {
-  :root { --header-h: 56px; --player-h: 72px; --player-gap: 8px; }
+  :root { --header-h: 56px; --player-h: 62px; --player-gap: 12px; }
 
   .nav-tabs {
     flex: 1;
@@ -1957,23 +2027,39 @@ html[data-reduce-transparency="true"] .modal-overlay {
 
   .card > div:first-child { flex-wrap: wrap; gap: 8px; }
 
-  /* 播放条：窄屏收成迷你条（封面 + 歌名/歌手 + 播放控制） */
-  .gp-main { padding: 6px 12px 0; gap: 8px; }
-  .gp-cover-wrap { width: 44px; height: 44px; }
-  .gp-toolbar { display: none; }
-  .gp-controls { flex: none; margin-left: auto; }
-  .gp-cc-row { gap: 0; }
-  .hp-times { display: none; }
-  .gp-cc-row .gpm-only { display: flex; }
-  .hp-btn { width: 36px; height: 36px; }
-  .hp-btn-main { width: 42px; height: 42px; }
-  .gpm-only.hp-icon-btn { width: 38px; height: 38px; }
+  /* 播放条：窄屏保持同一套结构，压缩固定列宽（200/320/208 → auto/自适应） */
+  #global-player {
+    width: calc(100% - 24px);
+    height: 62px;
+    gap: 4px;
+    padding: 0 10px;
+    border-radius: 31px;
+  }
+  .gp-main { gap: 4px; }
+  .gp-transport { width: auto; height: 40px; }
+  .hp-btn { width: 34px; height: 34px; }
+  .hp-btn-main { width: 40px; height: 40px; }
+  .hp-btn-main .material-symbols-outlined { font-size: calc(22px * var(--ui-scale, 1)); }
+  .gp-center { width: auto; flex: 1 1 auto; min-width: 0; height: 62px; gap: 6px; }
+  .gp-track { width: 100%; height: 34px; gap: 8px; }
+  .gp-cover-wrap { width: 34px; height: 34px; border-radius: 6px; }
+  #gp-title { font-size: calc(14px * var(--ui-scale, 1)); }
+  #gp-artist { font-size: calc(11px * var(--ui-scale, 1)); }
+  .gp-progress { width: 100%; }
+  /* 窄屏只留 播放列表 一个工具入口（模式/收藏/音量在歌词页里），
+   * 把宽度让给歌名，避免标题被压成「最…」 */
+  .gp-actions { width: auto; }
+  .gp-actions #gp-hp-like,
+  .gp-actions .hp-vol { display: none; }
+  .hp-icon-btn { width: 36px; height: 36px; }
+  .gp-more { display: none; }
+  .gp-times { display: none; }
 
   /* 播放列表：贴住播放条的底部抽屉 */
   .host-queue {
     left: 0;
     right: 0;
-    bottom: calc(var(--player-h) + var(--player-gap));
+    bottom: calc(var(--player-h) + var(--player-gap) * 2);
     width: auto;
     max-width: none;
     max-height: 58vh;
@@ -2053,7 +2139,7 @@ html[data-reduce-transparency="true"] .modal-overlay {
   .ly-btn-main .material-symbols-outlined { font-size: calc(22px * var(--ui-scale, 1)); }
   .ly-toolbar { margin-top: 2px; gap: 40px; }
   .ly-toolbar .hp-icon-btn { width: 32px; height: 32px; }
-  .ly-toolbar .hp-icon-btn .material-symbols-outlined { font-size: calc(18px * var(--ui-scale, 1)); }
+  .ly-toolbar .hp-icon-btn .material-symbols-outlined { font-size: calc(17px * var(--ui-scale, 1)); }
 }
 
 @media (max-width: 420px) {

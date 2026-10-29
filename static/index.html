@@ -240,38 +240,42 @@
     </section>
   </div>
 
-  <!-- 底部播放条（宿主新版形制：右下浮起圆角卡片 + 顶沿细进度 + 封面色氛围层） -->
+  <!-- 底部播放条（1:1 复刻飞牛音乐：768×72 胶囊，radius 44，玻璃 blur(12px)） -->
   <div id="global-player">
-    <div class="gp-glow" id="gp-glow" aria-hidden="true"></div>
-    <input id="gp-hp-seek" type="range" min="0" max="0" value="0" step="1" />
     <div class="gp-main">
-      <div class="gp-info">
-        <div class="gp-cover-wrap">
-          <img id="gp-cover" alt="cover" />
-          <span class="gp-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="gp-transport">
+        <button id="gp-hp-prev" class="hp-btn" title="上一首"><span class="material-symbols-outlined">skip_previous</span></button>
+        <button id="gp-hp-play" class="hp-btn hp-btn-main" title="播放/暂停"><span class="material-symbols-outlined">play_arrow</span></button>
+        <button id="gp-hp-next" class="hp-btn" title="下一首"><span class="material-symbols-outlined">skip_next</span></button>
+      </div>
+
+      <div class="gp-center">
+        <div class="gp-track">
+          <div class="gp-cover-wrap">
+            <img id="gp-cover" alt="cover" />
+          </div>
+          <div id="gp-meta">
+            <div id="gp-title">未播放</div>
+            <div id="gp-artist"></div>
+          </div>
+          <button id="ly-open-btn" class="gp-more" title="歌词"><span class="material-symbols-outlined">lyrics</span></button>
         </div>
-        <div id="gp-meta">
-          <div id="gp-title">未播放</div>
-          <div id="gp-artist"></div>
+
+        <div class="gp-progress">
+          <div class="gp-times"><span id="gp-hp-cur">0:00</span><span id="gp-hp-dur">0:00</span></div>
+          <div class="gp-bar"><div class="gp-fill"></div></div>
+          <input id="gp-hp-seek" type="range" min="0" max="0" value="0" step="1" title="播放进度" />
         </div>
       </div>
-      <div class="gp-controls">
-        <div class="gp-cc-row">
-          <button id="gpm-mode" class="hp-icon-btn gpm-only" title="播放模式"><span class="material-symbols-outlined">repeat</span></button>
-          <button id="gp-hp-prev" class="hp-btn" title="上一首"><span class="material-symbols-outlined">skip_previous</span></button>
-          <button id="gp-hp-play" class="hp-btn hp-btn-main" title="播放/暂停"><span class="material-symbols-outlined">play_arrow</span></button>
-          <button id="gp-hp-next" class="hp-btn" title="下一首"><span class="material-symbols-outlined">skip_next</span></button>
-        </div>
-        <div class="hp-times"><span id="gp-hp-cur">0:00</span><span id="gp-hp-dur">0:00</span></div>
-      </div>
-      <div class="gp-toolbar">
+
+      <div class="gp-actions">
         <button id="gp-hp-mode" class="hp-icon-btn" title="播放模式"><span class="material-symbols-outlined">repeat</span></button>
+        <button id="gp-hp-like" class="hp-icon-btn" title="收藏到音乐库"><span class="material-symbols-outlined">favorite_border</span></button>
+        <button id="gp-hq-btn" class="hp-icon-btn" title="播放列表"><span class="material-symbols-outlined">queue_music</span></button>
         <div class="hp-vol">
           <button id="gp-hp-vol-btn" class="hp-icon-btn" title="音量"><span class="material-symbols-outlined">volume_up</span></button>
           <input id="gp-hp-vol" class="hp-vol-range" type="range" min="0" max="100" value="50" step="1" title="音量" />
         </div>
-        <button id="ly-open-btn" class="hp-icon-btn" title="歌词"><span class="material-symbols-outlined">lyrics</span></button>
-        <button id="gp-hq-btn" class="hp-icon-btn" title="播放列表"><span class="material-symbols-outlined">queue_music</span></button>
       </div>
     </div>
     <audio id="gp-audio" controls></audio>
