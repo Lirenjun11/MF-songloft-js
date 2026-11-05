@@ -1036,6 +1036,79 @@ html[data-theme="light"] .hp-icon-btn:hover { background: rgba(0, 0, 0, .06); co
 
 /* 音量：悬停/展开时向左展开滑杆（不挤占布局） */
 .hp-vol { position: relative; width: 40px; height: 40px; flex: none; }
+
+/* 滑杆底板：播放条本体是 rgba(0,0,0,.2) + blur 的毛玻璃，
+   滑杆展开后它正好压在胶囊的空白段上，下面的歌单/歌词文字会直接透上来，
+   轨道和圆点就"浮"在文字里，很脏。
+   这里垫一层同色系的胶囊底把穿透挡住。用伪元素而不是给 input 加背景，
+   是为了完全不碰 range 的布局与 thumb 行程（padding 会让滑块错位）。 */
+.hp-vol::before {
+  content: '';
+  position: absolute;
+  right: 28px;
+  top: 50%;
+  width: 116px;
+  height: 34px;
+  border-radius: 999px;
+  /* 近黑但带一点中性：纯黑在毛玻璃条里像挖了个洞，这个色阶更接近播放条自身质感。
+     不用 backdrop-filter —— 填充已接近不透明，模糊看不出来，却要每帧重算背景，
+     老 WebView / iOS 上白付代价。 */
+  background: rgba(22, 23, 26, .94);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .10);
+  opacity: 0;
+  pointer-events: none;
+  /* 层叠顺序靠 z-index 排：底板 0 < 滑杆 1 < 图标按钮 2。
+     不能用负 z-index —— 父级 #global-player 带 backdrop-filter，
+     负层会被画到玻璃下面，实测直接看不见。 */
+  z-index: 0;
+  transform: translateY(-50%) translateX(6px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.hp-vol.expanded::before {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+/* 透明命中区（hover 桥）：滑杆向左伸出 .hp-vol 那个 40x40 的盒子，
+   而它的上下还各有 5px 空白（底板 34px / 滑杆 24px）。
+   鼠标从图标走向滑杆时只要擦出这块区域，就会触发 .hp-vol 的 mouseleave，
+   滑杆当场收起 —— 也就是「鼠标移走就消失、根本滑不到」。
+   铺一层比滑杆更大的透明区，让整块区域都算在 .hp-vol 内部（伪元素属于父元素，
+   指针在上面不会判为 mouseleave），且它透明、z-index 低于滑杆与图标，不挡任何操作。 */
+.hp-vol::after {
+  content: '';
+  position: absolute;
+  right: 24px;
+  top: 50%;
+  width: 124px;
+  height: 40px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+}
+.hp-vol.expanded::after { pointer-events: auto; }
+/* 滑杆与图标都抬到底板之上（底板是 .hp-vol::before，见上）。
+   相邻的模式/收藏按钮也一起抬起来：滑杆向左展开时物理上会压到它们，
+   不抬的话底板会把这两个图标盖掉。 */
+.gp-actions .hp-icon-btn,
+.hp-vol .hp-icon-btn { position: relative; z-index: 2; }
+.hp-vol-range { z-index: 1; }
+
+/* 滑杆展开期间，淡出被它压住的那两个按钮（模式 / 收藏）。
+   轨道横穿它们的位置是既有布局就存在的问题，底板一上就全暴露了。
+   展开状态由 app.js 的 setVolOpen 在 .gp-actions 上打 vol-open。 */
+.gp-actions #gp-hp-mode,
+.gp-actions #gp-hp-like { transition: opacity .16s ease; }
+.gp-actions.vol-open #gp-hp-mode,
+.gp-actions.vol-open #gp-hp-like { opacity: 0; pointer-events: none; }
+html[data-theme="light"] .hp-vol::before {
+  background: rgba(255, 255, 255, .96);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 2px 10px rgba(0, 0, 0, .10);
+}
+html[data-reduce-transparency="true"] .hp-vol::before {
+  /* 宿主「减少透明」开关：直接吃主题容器色，跟播放条同步换成实色 */
+  background: var(--surface-high);
+}
 .hp-vol-range {
   position: absolute;
   right: 36px;
@@ -1054,12 +1127,13 @@ html[data-theme="light"] .hp-icon-btn:hover { background: rgba(0, 0, 0, .06); co
   transform: translateY(-50%) translateX(6px);
   transition: opacity .18s ease, transform .18s ease;
 }
-/* 展开态：悬停 / JS 托管的 .expanded。
-   这里绝不能用 :focus-within 或 :focus-visible —— 鼠标点一下 range 它就获得焦点，
-   且 Chrome 对 range 的 :focus-visible 在指针聚焦时同样匹配，
-   焦点不走，滑杆就永久停留、再也不自动收起（PC 端实测症状）。
-   键盘可达性由 JS 在 focus 时补 .expanded、blur 时移除。 */
-.hp-vol:hover .hp-vol-range,
+/* 展开态：只认 JS 托管的 .expanded。
+   这里绝不能用 :focus-within / :focus-visible —— 鼠标点一下 range 它就获得焦点，
+   且 Chrome 对 range 的 :focus-visible 在指针聚焦时同样匹配，焦点不走就永久停留。
+   也不能用 .hp-vol:hover：滑杆是绝对定位向左伸出容器的，
+   指针从图标移向滑杆的途中一旦擦出容器，:hover 立刻失效、pointer-events 变回 none，
+   滑杆在指针底下凭空消失且再也触发不出来（PC 端实测症状）。
+   hover 的展开改由 app.js 的 mouseenter/mouseleave 加/减 .expanded 完成。 */
 .hp-vol.expanded .hp-vol-range {
   opacity: 1;
   pointer-events: auto;
@@ -1068,12 +1142,14 @@ html[data-theme="light"] .hp-icon-btn:hover { background: rgba(0, 0, 0, .06); co
 .hp-vol-range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
+  /* 未填充段走变量：亮色主题下面是浅底，原来的 rgba(255,255,255,.15) 会直接看不见 */
   background: linear-gradient(to right,
     var(--primary) 0%, var(--primary) var(--vol, 50%),
-    rgba(255, 255, 255, .15) var(--vol, 50%), rgba(255, 255, 255, .15) 100%);
+    var(--vol-track-rest, rgba(255, 255, 255, .15)) var(--vol, 50%),
+    var(--vol-track-rest, rgba(255, 255, 255, .15)) 100%);
   transition: height .16s ease;
 }
-.hp-vol:hover .hp-vol-range::-webkit-slider-runnable-track,
+html[data-theme="light"] .hp-vol { --vol-track-rest: rgba(0, 0, 0, .16); }
 .hp-vol.expanded .hp-vol-range::-webkit-slider-runnable-track { height: 5px; }
 
 /* 可抓的滑块：原来 thumb 是 0×0，只能看轨道填色、没有手感 */
@@ -1093,14 +1169,17 @@ html[data-theme="light"] .hp-icon-btn:hover { background: rgba(0, 0, 0, .06); co
   box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 0 7px rgba(255, 255, 255, .14);
 }
 
-/* 触屏（无 hover）没有悬停可言：滑杆常驻，宽度收窄少抢空间 */
+/* 触屏没有 hover：滑杆不再常驻占位（iOS 上会一直挡着歌名），
+   改为点音量图标展开 —— 由 JS 加 .expanded 控制，无操作自动收起。
+   这里只收窄展开后的宽度，少抢一点空间。 */
 @media (hover: none) {
   .hp-vol-range {
-    opacity: 1;
-    pointer-events: auto;
     width: 84px;
     right: 32px;
-    transform: translateY(-50%);
+  }
+  .hp-vol::before {
+    width: 100px;
+    right: 24px;
   }
 }
 

@@ -1179,6 +1179,35 @@
   var volRafPending = false;  // 音量下发已排入下一帧
   var volPendingValue = 50;   // 待下发的音量（rAF 合并后只发最新值）
   var volIdleTimer = null;
+  var volHoverTimer = null;   // 桌面 mouseleave 的延时收起（500ms 内回到滑杆就不收）
+
+  // ── iOS / WebKit 音量兼容 ─────────────────────────────────────────────
+  // Safari（以及 iOS 上所有浏览器内核）把 HTMLMediaElement.volume 做成只读：
+  // 赋值不报错但完全不生效、读回来恒为 1。唯一能连续调音量的途径是把
+  // <audio> 接到 Web Audio 的 GainNode 上，用 gain 当音量。
+  var volNeedsGain = false;   // 本环境 audio.volume 不可写，需要走 GainNode
+  var volCtx = null;          // AudioContext
+  var volGain = null;         // GainNode（真正控制音量）
+  var volAnalyser = null;     // 仅用于探测链路是否被 CORS 静音
+  var volGainBroken = false;  // 建链失败或判定被静音，已回退，不再尝试
+  var volTouchMode = false;   // 触屏（无 hover）：滑杆改成点击展开
+
+  // 探测 volume 是否可写：写一个明显不同的值再读回来即可判定。
+  (function probeVolumeWritable() {
+    try {
+      var v0 = gpAudio.volume;
+      gpAudio.volume = 0.37;
+      volNeedsGain = Math.abs(gpAudio.volume - 0.37) > 0.02;
+      gpAudio.volume = v0;
+    } catch (e) {
+      volNeedsGain = true;
+    }
+  })();
+
+  try {
+    volTouchMode = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+  } catch (e) { volTouchMode = false; }
+
   var modeMenuEl = document.getElementById('gp-mode-menu');
   var modeBtns = [
     document.getElementById('gp-hp-mode'),
@@ -1260,6 +1289,84 @@
     paintVolumeSlider();
   }
 
+  // 建链必须在用户手势的同步栈里调用：iOS 只允许在手势中创建/恢复 AudioContext。
+  // 放到 rAF / setTimeout 回调里建，context 会一直 suspended（等于没声音）。
+  function ensureGainChain() {
+    if (volGain || volGainBroken) return !!volGain;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { volGainBroken = true; return false; }
+    try {
+      volCtx = new AC();
+      var src = volCtx.createMediaElementSource(gpAudio);
+      volGain = volCtx.createGain();
+      volGain.gain.value = Math.max(0, Math.min(1, currentVolume / 100));
+      volAnalyser = volCtx.createAnalyser();
+      volAnalyser.fftSize = 256;
+      src.connect(volGain);
+      volGain.connect(volAnalyser);
+      volAnalyser.connect(volCtx.destination);
+      if (volCtx.state === 'suspended' && volCtx.resume) {
+        try { volCtx.resume(); } catch (e) { /* 留给下一次手势 */ }
+      }
+      return true;
+    } catch (e) {
+      volGainBroken = true;
+      volGain = null; volCtx = null; volAnalyser = null;
+      return false;
+    }
+  }
+
+  // createMediaElementSource 遇上「跨域且没 CORS 头」的音频会直接输出静音 ——
+  // 那比「音量调不动」更糟（声音直接没了）。所以建链后探一段波形：
+  // 正在播放、音量不为 0，但采样全零 ⇒ 判定被 CORS 静音，拆链并重建 <audio>。
+  function verifyGainChain() {
+    if (!volAnalyser || volGainBroken) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (!volAnalyser || volGainBroken) { clearInterval(timer); return; }
+      if (tries > 12) { clearInterval(timer); return; }
+      if (gpAudio.paused || gpAudio.muted || currentVolume <= 0) return;
+      if (!volCtx || volCtx.state !== 'running') {
+        if (volCtx && volCtx.resume) { try { volCtx.resume(); } catch (e) { /* ignore */ } }
+        return;
+      }
+      var buf = new Uint8Array(volAnalyser.fftSize);
+      volAnalyser.getByteTimeDomainData(buf);
+      var peak = 0;
+      for (var i = 0; i < buf.length; i++) {
+        var d = buf[i] - 128;
+        if (d < 0) d = -d;
+        if (d > peak) peak = d;
+      }
+      if (peak > 0) { clearInterval(timer); return; }   // 有波形，链路正常
+      if (tries >= 5) { clearInterval(timer); rollbackGainChain(); }
+    }, 260);
+  }
+
+  function rollbackGainChain() {
+    volGainBroken = true;
+    try { if (volGain) volGain.disconnect(); } catch (e) { /* ignore */ }
+    try { if (volAnalyser) volAnalyser.disconnect(); } catch (e) { /* ignore */ }
+    try { if (volCtx && volCtx.close) volCtx.close(); } catch (e) { /* ignore */ }
+    volGain = null; volAnalyser = null; volCtx = null;
+    // 元素一旦接过 AudioContext 就回不到默认输出了，只能换一个新的
+    rebuildAudioElement();
+  }
+
+  function maybeBuildGainChain() {
+    if (!volNeedsGain || volGain || volGainBroken) return;
+    if (ensureGainChain()) verifyGainChain();
+  }
+
+  // 本地 <audio> 的音量下发（含 iOS 的 GainNode 分支）
+  function applyLocalVolume(target) {
+    var v = Math.max(0, Math.min(1, target / 100));
+    try { gpAudio.volume = v; } catch (e) { /* iOS 上无效，忽略 */ }
+    if (!volNeedsGain || volGainBroken || !volGain) return;
+    try { volGain.gain.value = v; } catch (e) { /* ignore */ }
+  }
+
   // 真正下发音量。拖动时靠 rAF 合并，一帧最多一次 setVolume，
   // 避免几十次跨进程调用把宿主消息队列打满、手感发滞。
   function flushVolume() {
@@ -1268,11 +1375,17 @@
     if (takeoverActive) {
       var sp = window.SongloftPlugin;
       if (sp && sp.player && sp.player.setVolume) {
-        Promise.resolve(sp.player.setVolume(target)).catch(function () {});
+        Promise.resolve(sp.player.setVolume(target)).catch(function () {
+          // 宿主拒绝了（iOS WebView 未实现 / 调用失败）就退回本地控制，
+          // 别像以前那样「接管了但宿主不给接口 → 什么都不做」。
+          applyLocalVolume(target);
+        });
+        return;
       }
-    } else {
-      try { gpAudio.volume = target / 100; } catch (e) { /* ignore */ }
+      applyLocalVolume(target);
+      return;
     }
+    applyLocalVolume(target);
   }
 
   function applyVolume(v, opts) {
@@ -1296,6 +1409,31 @@
   function toggleMute() {
     if (currentVolume > 0) { volPrev = currentVolume; applyVolume(0); }
     else { applyVolume(volPrev > 0 ? volPrev : 50); }
+  }
+
+  // 触屏展开滑杆后的自动收起（桌面靠 :hover，用不上这个）
+  function scheduleVolAutoHide(wrap, ms) {
+    if (volIdleTimer) clearTimeout(volIdleTimer);
+    volIdleTimer = setTimeout(function () {
+      volIdleTimer = null;
+      if (volDragging) return;
+      setVolOpen(wrap, false);
+    }, ms);
+  }
+
+  // 展开/收起音量滑杆的统一入口。
+  // 除了切 .expanded，还要在 .gp-actions 上打 vol-open：滑杆是绝对定位向左展开的，
+  // 物理上会压在「播放模式 / 收藏」两个按钮上（轨道正好横穿它们）。
+  // 滑杆透明时看不出来，加了底板就会露出轨道压在图标上，所以展开期间把这两个按钮淡出。
+  function setVolOpen(wrap, open) {
+    if (!wrap) return;
+    if (open) wrap.classList.add('expanded');
+    else wrap.classList.remove('expanded');
+    var acts = wrap.parentNode;
+    if (acts && acts.classList && acts.classList.contains('gp-actions')) {
+      if (open) acts.classList.add('vol-open');
+      else acts.classList.remove('vol-open');
+    }
   }
 
   var modeMenuAnchor = null;
@@ -1336,8 +1474,23 @@
       applyPlayMode(item.getAttribute('data-mode'));
       closeModeMenu();
     });
+    // 触屏（无 hover）上滑杆不再常驻：点一下音量图标先展开，展开后再点才静音。
+    // 桌面保持原样 —— 点图标直接静音。
     volBtns.forEach(function (b) {
-      if (b) b.addEventListener('click', function (e) { e.stopPropagation(); toggleMute(); });
+      if (!b) return;
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        maybeBuildGainChain();   // click 是手势，iOS 只在这个时机允许建 AudioContext
+        var wrap = b.closest ? b.closest('.hp-vol') : null;
+        if (!volTouchMode || !wrap) { toggleMute(); return; }
+        if (!wrap.classList.contains('expanded')) {
+          setVolOpen(wrap, true);
+          scheduleVolAutoHide(wrap, 3200);
+        } else {
+          toggleMute();
+          scheduleVolAutoHide(wrap, 1600);
+        }
+      });
     });
     volSliders.forEach(function (s) {
       if (!s) return;
@@ -1345,7 +1498,8 @@
 
       function markDragging() {
         volDragging = true;
-        if (wrap) wrap.classList.add('expanded');
+        setVolOpen(wrap, true);
+        maybeBuildGainChain();   // pointerdown 是手势，iOS 建链的唯一安全时机
       }
 
       // 松手 / 键盘停止调节：解除拖动保护，并把最终值补发一次
@@ -1357,11 +1511,41 @@
         if (volIdleTimer) clearTimeout(volIdleTimer);
         // 松手后再停留一会儿才收起滑杆，避免在边缘点击时闪一下就消失
         volIdleTimer = setTimeout(function () {
-          if (wrap) wrap.classList.remove('expanded');
+          // 鼠标还停在滑杆上就不要收 —— 交给 mouseleave。
+          // 否则滑杆（连同底板）会在指针底下凭空消失。
+          if (wrap && wrap.matches && wrap.matches(':hover')) return;
+          setVolOpen(wrap, false);
         }, 900);
       }
 
-      s.addEventListener('pointerdown', markDragging);
+      // 桌面端展开/收起全部由这两个事件托管（CSS 不再认 :hover）。
+      // 两个关键点：
+      // 1) 展开由 mouseenter 打 .expanded —— 不再依赖 .hp-vol:hover 的命中循环，
+      //    否则指针一擦出那 40x40 的盒子，range 的 pointer-events 立刻变 none，
+      //    滑杆在指针下消失，且指针已经在容器外、再也触发不回来（PC 端实测症状）。
+      // 2) 收起延时 500ms 而不是立即 —— 从图标走向向左伸出的滑杆要经过容器外的空白，
+      //    哪怕只有 1px 的缝隙也会触发 mouseleave。延时期间重新进入就取消收起，
+      //    手抖、斜着移过去都不会闪。
+      if (wrap && !volTouchMode) {
+        wrap.addEventListener('mouseenter', function () {
+          if (volHoverTimer) { clearTimeout(volHoverTimer); volHoverTimer = null; }
+          setVolOpen(wrap, true);
+        });
+        wrap.addEventListener('mouseleave', function () {
+          if (volHoverTimer) clearTimeout(volHoverTimer);
+          volHoverTimer = setTimeout(function () {
+            volHoverTimer = null;
+            if (volDragging) return;
+            setVolOpen(wrap, false);
+          }, 500);
+        });
+      }
+
+      s.addEventListener('pointerdown', function (e) {
+        markDragging();
+        // 显式指针捕获：按住拖到滑杆外面也继续收 input，不会断在边界上
+        try { s.setPointerCapture(e.pointerId); } catch (err) { /* 老内核可能不支持 */ }
+      });
       s.addEventListener('input', function () {
         markDragging();
         applyVolume(s.value);
@@ -1372,17 +1556,32 @@
       s.addEventListener('pointerup', endDrag);
       s.addEventListener('pointercancel', endDrag);
       s.addEventListener('change', endDrag);
+      // 兜底：指针在滑杆外释放、且 pointer capture 没成功时，pointerup 会丢失。
+      // 那样 volDragging 永远是 true，滑杆再也不收起（也会挡住宿主回写音量）。
+      window.addEventListener('pointerup', function () {
+        if (volDragging) endDrag();
+      });
       // 键盘 Tab 聚焦也要看得见滑杆。收起时机仍由 endDrag 的计时器决定，
       // 所以鼠标点完 900ms 后照样会收；不能用 CSS 焦点伪类，见 style.css 那条注释。
       s.addEventListener('focus', function () {
-        if (wrap) wrap.classList.add('expanded');
+        setVolOpen(wrap, true);
       });
       s.addEventListener('blur', function () {
         volDragging = false;
         if (volIdleTimer) { clearTimeout(volIdleTimer); volIdleTimer = null; }
-        if (wrap) wrap.classList.remove('expanded');
+        setVolOpen(wrap, false);
       });
     });
+
+    // 触屏：点到音量以外的地方就收起滑杆（桌面靠 :hover，不需要）
+    if (volTouchMode) {
+      document.addEventListener('pointerdown', function (e) {
+        var t = e.target;
+        if (t && t.closest && t.closest('.hp-vol')) return;
+        var open = document.querySelector('.hp-vol.expanded');
+        if (open) setVolOpen(open, false);
+      }, true);
+    }
 
     // 时间戳 / 加粗进度条只在「真·键盘导航」时点亮（见 style.css 那条注释）。
     // 鼠标点过音量滑杆后焦点会留在播放条内部，:focus-within 会让这两处一直亮着不消失。
@@ -1714,6 +1913,10 @@
         return;
       }
       gpAudio.src = data.url;
+      // iOS：context 被系统挂起过（切后台/锁屏）就补一次 resume，否则接手过的音频没声
+      if (volCtx && volCtx.state === 'suspended' && volCtx.resume) {
+        try { volCtx.resume(); } catch (e) { /* ignore */ }
+      }
       var p = gpAudio.play();
       if (p && p.catch) {
         p.catch(function () { /* 自动播放被拦截时保持静默 */ });
@@ -1861,11 +2064,42 @@
     setPlayIcon(hpPlayBtn, !gpAudio.paused);
     syncLyricPageProgress();
   }
-  gpAudio.addEventListener('timeupdate', syncLocalBarFromAudio);
-  gpAudio.addEventListener('loadedmetadata', syncLocalBarFromAudio);
-  gpAudio.addEventListener('durationchange', syncLocalBarFromAudio);
-  gpAudio.addEventListener('play', syncLocalBarFromAudio);
-  gpAudio.addEventListener('pause', syncLocalBarFromAudio);
+  function bindAudioEvents(el) {
+    el.addEventListener('timeupdate', syncLocalBarFromAudio);
+    el.addEventListener('loadedmetadata', syncLocalBarFromAudio);
+    el.addEventListener('durationchange', syncLocalBarFromAudio);
+    el.addEventListener('play', syncLocalBarFromAudio);
+    el.addEventListener('pause', syncLocalBarFromAudio);
+  }
+  bindAudioEvents(gpAudio);
+
+  // 被 AudioContext 接管的 <audio> 回不到默认输出，只能换一个新元素。
+  // 仅在音量链路被判定失效（CORS 静音）时调用，尽量保留播放位置与状态。
+  function rebuildAudioElement() {
+    var old = gpAudio;
+    var src = old.currentSrc || old.src || '';
+    var pos = old.currentTime || 0;
+    var wasPlaying = !old.paused;
+    var nu = document.createElement('audio');
+    nu.id = old.id;
+    if (old.hasAttribute('controls')) nu.setAttribute('controls', '');
+    if (old.preload) nu.preload = old.preload;
+    nu.style.cssText = old.style.cssText || '';
+    if (old.parentNode) old.parentNode.replaceChild(nu, old);
+    bindAudioEvents(nu);
+    gpAudio = nu;
+    if (!src) return;
+    nu.addEventListener('loadedmetadata', function once() {
+      nu.removeEventListener('loadedmetadata', once);
+      try { nu.currentTime = pos; } catch (e) { /* ignore */ }
+      if (wasPlaying) {
+        var p = nu.play();
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    });
+    nu.src = src;
+    try { nu.load(); } catch (e) { /* ignore */ }
+  }
 
   function applyHostState(s) {
     if (!takeoverActive || !s) return;
