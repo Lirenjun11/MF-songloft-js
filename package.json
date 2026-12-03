@@ -9,8 +9,12 @@
     "validate": "songloft-plugin validate"
   },
   "devDependencies": {
-    "@songloft/plugin-sdk": "^2.7.1",
     "@songloft/plugin-builder": "^2.7.1",
+    "@songloft/plugin-sdk": "^2.7.1",
     "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.8.0",
+    "dayjs": "^1.11.23"
   }
 }
