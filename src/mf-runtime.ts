@@ -1,4 +1,9 @@
 /// <reference types="@songloft/plugin-sdk" />
+import Dayjs from 'dayjs/dayjs.min.js';
+import { hmac } from '@noble/hashes/hmac';
+import { sha1 } from '@noble/hashes/sha1';
+import { sha256 } from '@noble/hashes/sha256';
+import { hexToBytes, bytesToHex } from '@noble/hashes/utils';
 // MusicFree 插件运行时垫片：为 MusicFree 音源插件提供 crypto-js / axios / env 等依赖，
 // 使其能在 songloft 的 QuickJS 沙箱中运行。
 
@@ -108,6 +113,12 @@ export const CryptoJs: any = {
   SHA256(message: any): WordArrayLike {
     return makeWordArray(__go_crypto_sha256(toUtf8String(message)));
   },
+  HmacSHA1(message: any, key: any): WordArrayLike {
+    return makeWordArray(bytesToHex(hmac(sha1, hexToBytes(_waToString(key)), hexToBytes(_waToString(message)))));
+  },
+  HmacSHA256(message: any, key: any): WordArrayLike {
+    return makeWordArray(bytesToHex(hmac(sha256, hexToBytes(_waToString(key)), hexToBytes(_waToString(message)))));
+  },
   mode: {
     ECB: { _modeName: 'ECB' },
     CBC: { _modeName: 'CBC' },
@@ -207,8 +218,6 @@ async function axiosRequest(config: AxiosConfig): Promise<AxiosResponse> {
   const method = (config.method || 'GET').toUpperCase();
   const baseUrl = config.url || '';
   const url = buildUrlWithParams(baseUrl, config.params);
-  const originalIsHttp = url.startsWith('http://');
-  const targetUrl = originalIsHttp ? url.replace('http://', 'https://') : url;
 
   // Songloft SDK 的 fetch 不会自动解压 gzip/deflate，移除 Accept-Encoding
   // 避免服务器返回压缩内容导致 JSON 解析失败
@@ -271,14 +280,7 @@ async function axiosRequest(config: AxiosConfig): Promise<AxiosResponse> {
     };
   };
 
-  try {
-    return await makeRequest(targetUrl);
-  } catch (e) {
-    if (originalIsHttp && (String(e).toLowerCase().includes('tls') || String(e).toLowerCase().includes('certificate'))) {
-      return await makeRequest(url);
-    }
-    throw e;
-  }
+  return await makeRequest(url);
 }
 
 function hasHeader(headers: Record<string, string>, name: string): boolean {
@@ -674,7 +676,17 @@ function createBigInteger(): (value: any, base?: number) => any {
     if (typeof v === 'bigint') return v;
     if (v instanceof _BI) return v._v;
     if (base != null && base > 0 && typeof v === 'string') {
-      return BigInt(parseInt(v, base));
+      if (base < 2 || base > 36 || !Number.isInteger(base)) throw new Error('Invalid radix');
+      const negative = v.startsWith('-');
+      const digits = (negative ? v.slice(1) : v).toLowerCase();
+      if (!digits) throw new Error('Invalid integer');
+      let result = 0n;
+      for (const digit of digits) {
+        const value = '0123456789abcdefghijklmnopqrstuvwxyz'.indexOf(digit);
+        if (value < 0 || value >= base) throw new Error('Invalid integer digit');
+        result = result * BigInt(base) + BigInt(value);
+      }
+      return negative ? -result : result;
     }
     try { return BigInt(v); } catch { return BigInt(0); }
   }
@@ -784,7 +796,7 @@ export function createRequire(): (name: string) => unknown {
           },
         };
       case 'dayjs':
-        return () => ({ format: (): string => new Date().toISOString() });
+        return Dayjs;
       case 'big-integer':
         return createBigInteger();
       default:
